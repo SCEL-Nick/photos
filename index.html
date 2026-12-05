@@ -34,6 +34,12 @@
   .gal { background: #1f3a5f; }
   .status { background: #fff; border-radius: 14px; padding: 16px; font-size: 20px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
   .ok { color: #2e7d32; font-weight: bold; }
+  .status.good { background: #e8f5e9; border: 3px solid #2e7d32; }
+  .status.wait { background: #fff8e1; border: 3px solid #f9a825; }
+  .status.bad { background: #ffebee; border: 3px solid #c62828; }
+  .status .big1 { font-size: 26px; font-weight: bold; display: block; margin-bottom: 6px; }
+  #toast { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); background: rgba(46,125,50,.95); color: #fff; font-size: 30px; font-weight: bold; padding: 26px 34px; border-radius: 20px; z-index: 99; text-align: center; display: none; }
+  .badge { background: #f9a825; color: #111; border-radius: 12px; padding: 4px 10px; font-size: 15px; }
   .small { font-size: 15px; color: #666; text-align: center; margin-top: 18px; }
   .link { background: none; border: 0; color: #1f3a5f; text-decoration: underline; font-size: 16px; }
   .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -66,7 +72,7 @@
 
 <!-- Jobs screen -->
 <div id="jobsScreen" class="hidden">
-  <header><span id="hello" style="flex:1">SC Photos</span></header>
+  <header><span id="hello" style="flex:1">SC Photos</span><span id="waitBadge" class="badge hidden"></span></header>
   <div class="wrap">
     <h2>Pick the job</h2>
     <input class="search" id="search" placeholder="Search job name or number" oninput="drawJobs()">
@@ -102,6 +108,7 @@
 </div>
 
 <!-- Built-in camera: stays inside the app so the phone can't reload the page -->
+<div id="toast"></div>
 <div id="camScreen" class="hidden">
   <video id="camVideo" autoplay playsinline muted></video>
   <div class="flash" id="flash"></div>
@@ -200,7 +207,7 @@ function openJob(id) {
   store('sclastjob', id);
   store('scopen', id + '|' + Date.now());
   document.getElementById('jobTitle').textContent = (JOB.number ? JOB.number + ' ' : '') + JOB.label;
-  sent = 0; failed = 0;
+  sent = 0; failed = 0; lastSentShown = 0;
   setStatus(JOB.place ? 'Photos go straight into the ' + esc(JOB.label) + ' folder.' : 'Photos go straight into this job\'s Photos folder.');
   show('photoScreen');
   outboxAll(function(items){ if (items.length) showWaiting(items.length); });
@@ -226,6 +233,7 @@ function snap() {
   c.width = v.videoWidth; c.height = v.videoHeight;
   c.getContext('2d').drawImage(v, 0, 0);
   var f = document.getElementById('flash'); f.style.opacity = 1; setTimeout(function(){ f.style.opacity = 0; }, 120);
+  buzz(60);
   c.toBlob(function(b){ if (b) { tray.push(b); camShots++; updateCamCount(); } }, 'image/jpeg', 0.92);
 }
 function updateCamCount() {
@@ -265,7 +273,10 @@ function saveTray() {
   setStatus('Saving on phone...');
   var i = 0;
   (function one() {
-    if (i >= files.length) { askSync(); pump(); return; }
+    if (i >= files.length) {
+      toast('\u2714 ' + files.length + ' photo' + (files.length===1?'':'s') + '<br>saved on phone');
+      askSync(); pump(); return;
+    }
     shrink(files[i++], function(dataUrl){
       outboxAdd({ uid: Date.now() + '-' + Math.random().toString(36).slice(2), pin: PIN, jobId: job.id, jobLabel: job.label, dataUrl: dataUrl, note: note, created: Date.now() }, one);
     });
@@ -316,7 +327,8 @@ function pump() {
   outboxAll(function(items){
     if (!items.length) { pumping = false; showWaiting(0); return; }
     var item = items[0];
-    setStatus('Sending photo... ' + items.length + ' left');
+    setStatus('<span class="big1">Sending...</span>' + items.length + ' photo' + (items.length===1?'':'s') + ' going to Drive. They are already safe on this phone.', 'wait');
+    setBadge(items.length);
     api('uploadPhoto', { uid: item.uid, pin: item.pin, jobId: item.jobId, dataUrl: item.dataUrl, note: item.note || '' }, function(){
       sent++;
       outboxDel(item, function(){ pumping = false; pump(); });
@@ -333,14 +345,27 @@ function pump() {
   });
 }
 function showWaiting(n) {
+  setBadge(n);
   if (n) {
-    setStatus('<b>' + n + ' photo' + (n===1?'':'s') + ' waiting for signal.</b><br>They are saved on this phone and will send on their own when you get service.');
-  } else if (sent || failed) {
-    setStatus((sent ? '<span class="ok">' + sent + ' photo' + (sent===1?'':'s') + ' saved ✔</span>' : '') +
-              (failed ? '<br><span class="err">' + failed + ' could not be saved. Tell Nick.</span>' : '') +
-              '<br>Take more or go back to Jobs.');
+    setStatus('<span class="big1">\u23F3 ' + n + ' waiting for signal</span>Safe on this phone. They will send on their own when you get service.', 'wait');
+  } else if (failed) {
+    setStatus('<span class="big1">\u26A0 ' + failed + ' could not be saved</span>Tell Nick.' + (sent ? '<br>' + sent + ' did go to Drive.' : ''), 'bad');
+  } else if (sent) {
+    setStatus('<span class="big1">\u2714 All in Drive</span>' + sent + ' photo' + (sent===1?'':'s') + ' uploaded to the job folder.', 'good');
+    if (lastSentShown !== sent) { buzz([80, 60, 80]); toast('\u2714 Uploaded to Drive'); lastSentShown = sent; }
   }
 }
+var lastSentShown = 0;
+function setBadge(n) {
+  var b = document.getElementById('waitBadge');
+  b.textContent = n + ' waiting to send';
+  b.classList.toggle('hidden', !n);
+}
+function toast(html) {
+  var t = document.getElementById('toast'); t.innerHTML = html; t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(function(){ t.style.display = 'none'; }, 1800);
+}
+function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 function askSync() {
   try { navigator.serviceWorker.ready.then(function(r){ if (r.sync) r.sync.register('scphotos-upload'); }); } catch (e) {}
 }
@@ -368,7 +393,7 @@ function shrink(file, cb) {
   img.src = url;
 }
 
-function setStatus(h) { document.getElementById('status').innerHTML = h; }
+function setStatus(h, kind) { var s = document.getElementById('status'); s.innerHTML = h; s.className = 'status' + (kind ? ' ' + kind : ''); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
