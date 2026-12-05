@@ -192,7 +192,7 @@ function loadJobs() {
       if (!JOBS.length) document.getElementById('jobs').innerHTML = '<div class="msg err">No signal. Open the app again when you have service.</div>';
     });
 }
-function showJobs() { store('scopen', null); show('jobsScreen'); drawJobs(); }
+function showJobs() { store('scopen', null); if (window._updateWaiting) { location.reload(); return; } show('jobsScreen'); drawJobs(); }
 
 function drawJobs() {
   var q = document.getElementById('search').value.toLowerCase().trim();
@@ -403,7 +403,19 @@ function shrink(file, cb) {
 function setStatus(h, kind) { var s = document.getElementById('status'); s.innerHTML = h; s.className = 'status' + (kind ? ' ' + kind : ''); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
-if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
+if ('serviceWorker' in navigator) {
+  try {
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function(r){ r.update(); });
+    // A new version of the app arrived: reload once to use it, but never in the middle of taking photos.
+    navigator.serviceWorker.addEventListener('controllerchange', function(){
+      if (!hadController || window._reloading) return;
+      var busy = !document.getElementById('camScreen').classList.contains('hidden') || !document.getElementById('noteScreen').classList.contains('hidden');
+      if (busy) { window._updateWaiting = true; return; }
+      window._reloading = true; location.reload();
+    });
+  } catch (e) {}
+}
 
 /* Remembered PIN: skip straight to jobs. */
 (function start(){
