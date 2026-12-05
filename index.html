@@ -165,25 +165,32 @@ function tryPin(p) {
   m.className = 'msg'; m.textContent = 'Checking...';
   api('checkPin', { pin: p }, function(name){
     if (!name) { m.className = 'msg err'; m.textContent = 'Wrong PIN. Try again.'; typed=''; document.getElementById('dots').textContent=''; store('scpin', null); show('pinScreen'); return; }
-    PIN = p; WHO = name; store('scpin', p);
+    PIN = p; WHO = name; store('scpin', p); store('scwho', name);
     document.getElementById('hello').textContent = 'Hi ' + name;
     m.textContent = ''; typed=''; document.getElementById('dots').textContent='';
     loadJobs();
   }, function(){ m.className='msg err'; m.textContent='No signal. Try again when you have service.'; });
 }
 
-function signOut() { store('scpin', null); PIN = null; show('pinScreen'); }
+function signOut() { store('scpin', null); store('scwho', null); store('scjobs', null); PIN = null; show('pinScreen'); }
 
 /* ---------- Jobs ---------- */
 function loadJobs() {
   show('jobsScreen');
   api('listJobs', { pin: PIN }, function(j){
-      JOBS = j; drawJobs();
+      JOBS = j; store('scjobs', JSON.stringify(j));
+      if (!document.getElementById('jobsScreen').classList.contains('hidden')) drawJobs();
       // If the phone reloaded the app while a job was open, go straight back to it.
       var o = (read('scopen') || '').split('|');
       if (o[0] && Date.now() - Number(o[1]) < 30 * 60000 && JOBS.some(function(x){ return x.id === o[0]; })) openJob(o[0]);
     },
-    function(e){ document.getElementById('jobs').innerHTML = '<div class="msg err">' + esc(e.message || 'No signal') + '</div>'; });
+    function(e){
+      var msg = String(e && e.message || '');
+      if (/PIN/i.test(msg)) {   // PIN switched off or changed: back to the PIN screen
+        signOut(); var m = document.getElementById('pinMsg'); m.className = 'msg err'; m.textContent = 'Your PIN has changed. Ask Nick.'; return;
+      }
+      if (!JOBS.length) document.getElementById('jobs').innerHTML = '<div class="msg err">No signal. Open the app again when you have service.</div>';
+    });
 }
 function showJobs() { store('scopen', null); show('jobsScreen'); drawJobs(); }
 
@@ -400,9 +407,18 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.j
 
 /* Remembered PIN: skip straight to jobs. */
 (function start(){
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   pump();
-  var p = read('scpin');
-  if (p) tryPin(p); else show('pinScreen');
+  var p = read('scpin'), who = read('scwho');
+  if (p && who) {
+    // Remembered: open straight to the jobs, using the saved list first, then refresh it.
+    PIN = p; WHO = who;
+    document.getElementById('hello').textContent = 'Hi ' + who;
+    try { JOBS = JSON.parse(read('scjobs') || '[]'); } catch (e) { JOBS = []; }
+    show('jobsScreen'); if (JOBS.length) drawJobs();
+    loadJobs();
+  } else if (p) tryPin(p);
+  else show('pinScreen');
 })();
 </script>
 </body>
