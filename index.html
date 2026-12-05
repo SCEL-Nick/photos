@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>SC Photos</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SC Photos">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: #f2f2f2; color: #111; }
+  header { background: #1f3a5f; color: #fff; padding: 16px; font-size: 22px; font-weight: bold; display: flex; align-items: center; gap: 12px; }
+  header button { background: rgba(255,255,255,.18); color: #fff; border: 0; border-radius: 10px; font-size: 18px; padding: 10px 14px; }
+  .wrap { padding: 16px; }
+  .hidden { display: none !important; }
+  h2 { margin: 6px 0 14px; font-size: 22px; }
+  .pin-dots { font-size: 44px; letter-spacing: 14px; text-align: center; height: 60px; margin: 10px 0 14px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .pad button { font-size: 32px; padding: 20px 0; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .pad button.go { background: #2e7d32; color: #fff; font-size: 24px; }
+  .msg { text-align: center; font-size: 18px; margin: 12px 0; min-height: 24px; }
+  .err { color: #c62828; }
+  input.search { width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 1px solid #bbb; margin-bottom: 14px; }
+  .job { display: block; width: 100%; text-align: left; background: #fff; border: 0; border-radius: 14px; padding: 18px 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .job .num { font-size: 15px; color: #666; }
+  .job .name { font-size: 22px; font-weight: bold; margin-top: 2px; }
+  .job.last { border: 3px solid #2e7d32; }
+  .big { display: block; width: 100%; border: 0; border-radius: 18px; color: #fff; font-size: 28px; font-weight: bold; padding: 34px 10px; margin-bottom: 16px; }
+  .cam { background: #2e7d32; }
+  .gal { background: #1f3a5f; }
+  .status { background: #fff; border-radius: 14px; padding: 16px; font-size: 20px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .ok { color: #2e7d32; font-weight: bold; }
+  .small { font-size: 15px; color: #666; text-align: center; margin-top: 18px; }
+  .link { background: none; border: 0; color: #1f3a5f; text-decoration: underline; font-size: 16px; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .thumbs img { width: 92px; height: 92px; object-fit: cover; border-radius: 10px; }
+  .more { width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 2px dashed #1f3a5f; background: #fff; color: #1f3a5f; margin-bottom: 14px; }
+  textarea { width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 1px solid #bbb; margin-bottom: 16px; font-family: Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- PIN screen -->
+<div id="pinScreen">
+  <header><img src="icon-192.png" alt="" style="width:40px;height:40px;border-radius:50%;background:#fff">SC Photos</header>
+  <div class="wrap">
+    <h2 style="text-align:center">Enter your PIN</h2>
+    <div class="pin-dots" id="dots"></div>
+    <div class="pad" id="pad"></div>
+    <div class="msg" id="pinMsg"></div>
+  </div>
+</div>
+
+<!-- Jobs screen -->
+<div id="jobsScreen" class="hidden">
+  <header><span id="hello" style="flex:1">SC Photos</span></header>
+  <div class="wrap">
+    <h2>Pick the job</h2>
+    <input class="search" id="search" placeholder="Search job name or number" oninput="drawJobs()">
+    <div id="jobs"><div class="msg">Loading jobs...</div></div>
+    <div class="small"><button class="link" onclick="signOut()">Not you? Sign out</button></div>
+  </div>
+</div>
+
+<!-- Photo screen -->
+<div id="photoScreen" class="hidden">
+  <header><button onclick="showJobs()">&#8592; Jobs</button><span id="jobTitle" style="flex:1"></span></header>
+  <div class="wrap">
+    <button class="big cam" onclick="document.getElementById('camIn').click()">&#128247; TAKE PHOTO</button>
+    <button class="big gal" onclick="document.getElementById('galIn').click()">&#128444; PICK FROM PHONE</button>
+    <input id="camIn" type="file" accept="image/*" capture="environment" class="hidden" onchange="addFiles(this)">
+    <input id="galIn" type="file" accept="image/*" multiple class="hidden" onchange="addFiles(this)">
+    <div class="status" id="status">Photos go straight into this job's Photos folder.</div>
+    <div class="small">No signal? Keep shooting. Photos wait on the phone and send on their own.</div>
+  </div>
+</div>
+
+<!-- Note + save screen -->
+<div id="noteScreen" class="hidden">
+  <header><span id="noteTitle" style="flex:1"></span></header>
+  <div class="wrap">
+    <div id="thumbs" class="thumbs"></div>
+    <button class="more" onclick="document.getElementById('camIn').click()">+ Take another</button>
+    <h2>What is this? <span style="font-weight:normal;color:#666">(optional)</span></h2>
+    <textarea id="note" rows="3" placeholder="Type, or tap the microphone on your keyboard and talk"></textarea>
+    <button class="big cam" onclick="saveTray()">&#10004; SAVE</button>
+    <div class="small"><button class="link" onclick="clearTray()">Cancel, don't save these</button></div>
+  </div>
+</div>
+
+<script>
+var API = 'https://script.google.com/macros/s/AKfycbz7eJkH9JxGsBU5AzgSMip7JEKRxXXx8gsLOWNqCqAC4JLNeAlntTXJ-ZUBRpbTHCtm/exec';
+var PIN = null, WHO = null, JOBS = [], JOB = null;
+
+/* Talks to the SC Google script. No Google sign-in is sent, so phones with
+   several Google accounts work the same as everyone else. */
+function api(action, body, ok, fail) {
+  body.action = action;
+  fetch(API, { method: 'POST', credentials: 'omit', redirect: 'follow',
+               headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json(); })
+    .then(function(res){ if (res.ok) ok(res.data); else fail(new Error(res.error)); })
+    .catch(function(e){ fail(e); });
+}
+var sent = 0, failed = 0;
+
+function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function show(id) { ['pinScreen','jobsScreen','photoScreen','noteScreen'].forEach(function(s){ document.getElementById(s).classList.toggle('hidden', s !== id); }); window.scrollTo(0,0); }
+
+/* ---------- PIN ---------- */
+var typed = '';
+(function buildPad() {
+  var keys = ['1','2','3','4','5','6','7','8','9','DEL','0','GO'];
+  var pad = document.getElementById('pad');
+  keys.forEach(function(k){
+    var b = document.createElement('button');
+    b.textContent = k === 'DEL' ? '⌫' : k;
+    if (k === 'GO') b.className = 'go';
+    b.onclick = function(){
+      if (k === 'DEL') typed = typed.slice(0, -1);
+      else if (k === 'GO') return tryPin(typed);
+      else if (typed.length < 6) typed += k;
+      document.getElementById('dots').textContent = typed.replace(/./g, '●');
+      if (typed.length === 4) tryPin(typed);
+    };
+    pad.appendChild(b);
+  });
+})();
+
+function tryPin(p) {
+  var m = document.getElementById('pinMsg');
+  m.className = 'msg'; m.textContent = 'Checking...';
+  api('checkPin', { pin: p }, function(name){
+    if (!name) { m.className = 'msg err'; m.textContent = 'Wrong PIN. Try again.'; typed=''; document.getElementById('dots').textContent=''; store('scpin', null); show('pinScreen'); return; }
+    PIN = p; WHO = name; store('scpin', p);
+    document.getElementById('hello').textContent = 'Hi ' + name;
+    m.textContent = ''; typed=''; document.getElementById('dots').textContent='';
+    loadJobs();
+  }, function(){ m.className='msg err'; m.textContent='No signal. Try again when you have service.'; });
+}
+
+function signOut() { store('scpin', null); PIN = null; show('pinScreen'); }
+
+/* ---------- Jobs ---------- */
+function loadJobs() {
+  show('jobsScreen');
+  api('listJobs', { pin: PIN }, function(j){ JOBS = j; drawJobs(); },
+    function(e){ document.getElementById('jobs').innerHTML = '<div class="msg err">' + esc(e.message || 'No signal') + '</div>'; });
+}
+function showJobs() { show('jobsScreen'); drawJobs(); }
+
+function drawJobs() {
+  var q = document.getElementById('search').value.toLowerCase().trim();
+  var last = read('sclastjob');
+  var list = JOBS.slice();
+  list.sort(function(a,b){ return (b.id===last) - (a.id===last); });
+  var html = '';
+  list.forEach(function(j){
+    if (q && j.full.toLowerCase().indexOf(q) < 0) return;
+    html += '<button class="job' + (j.id===last?' last':'') + '" onclick="openJob(\'' + j.id + '\')">'
+         + '<div class="num">' + (j.place ? 'Not a job' : esc(j.number)) + (j.id===last?' &nbsp;(last used)':'') + '</div>'
+         + '<div class="name">' + esc(j.label) + '</div></button>';
+  });
+  document.getElementById('jobs').innerHTML = html || '<div class="msg">No jobs found.</div>';
+}
+
+function openJob(id) {
+  JOB = JOBS.filter(function(j){ return j.id === id; })[0];
+  store('sclastjob', id);
+  document.getElementById('jobTitle').textContent = (JOB.number ? JOB.number + ' ' : '') + JOB.label;
+  sent = 0; failed = 0;
+  setStatus(JOB.place ? 'Photos go straight into the ' + esc(JOB.label) + ' folder.' : 'Photos go straight into this job\'s Photos folder.');
+  show('photoScreen');
+  outboxAll(function(items){ if (items.length) showWaiting(items.length); });
+}
+
+/* ---------- Photos ---------- */
+/* Every photo is shrunk and saved on the phone first (in the outbox), then
+   sent. With no signal they wait in the outbox and go on their own when
+   signal comes back. */
+var tray = [];
+function addFiles(input) {
+  var files = Array.prototype.slice.call(input.files || []);
+  input.value = '';
+  if (!files.length) return;
+  tray = tray.concat(files);
+  var t = document.getElementById('thumbs');
+  t.innerHTML = '';
+  tray.forEach(function(f){ var i = document.createElement('img'); i.src = URL.createObjectURL(f); t.appendChild(i); });
+  document.getElementById('noteTitle').textContent = tray.length + ' photo' + (tray.length===1?'':'s') + ' for ' + JOB.label;
+  show('noteScreen');
+}
+function saveTray() {
+  var note = document.getElementById('note').value;
+  var files = tray.slice(), job = JOB;
+  clearTray();
+  setStatus('Saving on phone...');
+  var i = 0;
+  (function one() {
+    if (i >= files.length) { askSync(); pump(); return; }
+    shrink(files[i++], function(dataUrl){
+      outboxAdd({ uid: Date.now() + '-' + Math.random().toString(36).slice(2), pin: PIN, jobId: job.id, jobLabel: job.label, dataUrl: dataUrl, note: note, created: Date.now() }, one);
+    });
+  })();
+}
+function clearTray() {
+  tray = [];
+  document.getElementById('note').value = '';
+  document.getElementById('thumbs').innerHTML = '';
+  show('photoScreen');
+}
+
+/* ----- Outbox (stored on the phone) ----- */
+function db(cb) {
+  var r = indexedDB.open('scphotos', 1);
+  r.onupgradeneeded = function(){ r.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true }); };
+  r.onsuccess = function(){ cb(r.result); };
+  r.onerror = function(){ cb(null); };
+}
+function outboxAdd(item, done) {
+  db(function(d){
+    if (!d) { memQueue.push(item); return done(); }
+    var tx = d.transaction('outbox', 'readwrite'); tx.objectStore('outbox').add(item);
+    tx.oncomplete = done; tx.onerror = done;
+  });
+}
+function outboxAll(cb) {
+  db(function(d){
+    if (!d) return cb(memQueue.slice());
+    var q = d.transaction('outbox').objectStore('outbox').getAll();
+    q.onsuccess = function(){ cb(q.result || []); }; q.onerror = function(){ cb([]); };
+  });
+}
+function outboxDel(item, done) {
+  db(function(d){
+    if (!d) { memQueue.splice(memQueue.indexOf(item), 1); return done(); }
+    var tx = d.transaction('outbox', 'readwrite'); tx.objectStore('outbox').delete(item.id);
+    tx.oncomplete = done; tx.onerror = done;
+  });
+}
+var memQueue = [], pumping = false, retryTimer = null;
+
+/* Send waiting photos one at a time, oldest first. */
+function pump() {
+  if (pumping) return;
+  pumping = true;
+  clearTimeout(retryTimer);
+  outboxAll(function(items){
+    if (!items.length) { pumping = false; showWaiting(0); return; }
+    var item = items[0];
+    setStatus('Sending photo... ' + items.length + ' left');
+    api('uploadPhoto', { uid: item.uid, pin: item.pin, jobId: item.jobId, dataUrl: item.dataUrl, note: item.note || '' }, function(){
+      sent++;
+      outboxDel(item, function(){ pumping = false; pump(); });
+    }, function(e){
+      pumping = false;
+      var msg = String(e && e.message || '');
+      if (/PIN|not allowed/i.test(msg)) {          // will never work: drop it and say so
+        failed++; outboxDel(item, function(){ pump(); });
+        return;
+      }
+      showWaiting(items.length);
+      retryTimer = setTimeout(pump, 30000);        // try again in 30 seconds
+    });
+  });
+}
+function showWaiting(n) {
+  if (n) {
+    setStatus('<b>' + n + ' photo' + (n===1?'':'s') + ' waiting for signal.</b><br>They are saved on this phone and will send on their own when you get service.');
+  } else if (sent || failed) {
+    setStatus((sent ? '<span class="ok">' + sent + ' photo' + (sent===1?'':'s') + ' saved ✔</span>' : '') +
+              (failed ? '<br><span class="err">' + failed + ' could not be saved. Tell Nick.</span>' : '') +
+              '<br>Take more or go back to Jobs.');
+  }
+}
+function askSync() {
+  try { navigator.serviceWorker.ready.then(function(r){ if (r.sync) r.sync.register('scphotos-upload'); }); } catch (e) {}
+}
+window.addEventListener('online', pump);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) pump(); });
+
+/* Make photos smaller so they send fast on weak signal (max 2048 px). */
+function shrink(file, cb) {
+  var url = URL.createObjectURL(file);
+  var img = new Image();
+  img.onload = function(){
+    var max = 2048, w = img.naturalWidth, h = img.naturalHeight;
+    var s = Math.min(1, max / Math.max(w, h));
+    var c = document.createElement('canvas');
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    cb(c.toDataURL('image/jpeg', 0.85));
+  };
+  img.onerror = function(){
+    var r = new FileReader();
+    r.onload = function(){ cb(r.result); };
+    r.readAsDataURL(file);
+  };
+  img.src = url;
+}
+
+function setStatus(h) { document.getElementById('status').innerHTML = h; }
+function esc(s) { return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
+
+/* Remembered PIN: skip straight to jobs. */
+(function start(){
+  pump();
+  var p = read('scpin');
+  if (p) tryPin(p); else show('pinScreen');
+})();
+</script>
+</body>
+</html>
