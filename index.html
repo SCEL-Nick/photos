@@ -39,6 +39,15 @@
   .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .thumbs img { width: 92px; height: 92px; object-fit: cover; border-radius: 10px; }
   .more { width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 2px dashed #1f3a5f; background: #fff; color: #1f3a5f; margin-bottom: 14px; }
+  #camScreen { position: fixed; inset: 0; background: #000; z-index: 50; }
+  #camVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .camBar { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 18px 34px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(transparent, rgba(0,0,0,.6)); }
+  .shutter { width: 86px; height: 86px; border-radius: 50%; border: 6px solid #fff; background: rgba(255,255,255,.35); }
+  .shutter:active { background: #fff; }
+  .camBtn { min-width: 96px; padding: 14px 10px; border: 0; border-radius: 12px; font-size: 18px; font-weight: bold; color: #fff; background: rgba(0,0,0,.55); }
+  .camBtn.done { background: #2e7d32; }
+  .camCount { position: absolute; top: 18px; left: 0; right: 0; text-align: center; color: #fff; font-size: 20px; font-weight: bold; text-shadow: 0 1px 3px #000; }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
   textarea { width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 1px solid #bbb; margin-bottom: 16px; font-family: Arial, sans-serif; }
 </style>
 </head>
@@ -70,7 +79,7 @@
 <div id="photoScreen" class="hidden">
   <header><button onclick="showJobs()">&#8592; Jobs</button><span id="jobTitle" style="flex:1"></span></header>
   <div class="wrap">
-    <button class="big cam" onclick="document.getElementById('camIn').click()">&#128247; TAKE PHOTO</button>
+    <button class="big cam" onclick="openCamera()">&#128247; TAKE PHOTO</button>
     <button class="big gal" onclick="document.getElementById('galIn').click()">&#128444; PICK FROM PHONE</button>
     <input id="camIn" type="file" accept="image/*" capture="environment" class="hidden" onchange="addFiles(this)">
     <input id="galIn" type="file" accept="image/*" multiple class="hidden" onchange="addFiles(this)">
@@ -84,11 +93,23 @@
   <header><span id="noteTitle" style="flex:1"></span></header>
   <div class="wrap">
     <div id="thumbs" class="thumbs"></div>
-    <button class="more" onclick="document.getElementById('camIn').click()">+ Take another</button>
+    <button class="more" onclick="openCamera()">+ Take another</button>
     <h2>What is this? <span style="font-weight:normal;color:#666">(optional)</span></h2>
     <textarea id="note" rows="3" placeholder="Type, or tap the microphone on your keyboard and talk"></textarea>
     <button class="big cam" onclick="saveTray()">&#10004; SAVE</button>
     <div class="small"><button class="link" onclick="clearTray()">Cancel, don't save these</button></div>
+  </div>
+</div>
+
+<!-- Built-in camera: stays inside the app so the phone can't reload the page -->
+<div id="camScreen" class="hidden">
+  <video id="camVideo" autoplay playsinline muted></video>
+  <div class="flash" id="flash"></div>
+  <div class="camCount" id="camCount"></div>
+  <div class="camBar">
+    <button class="camBtn" onclick="closeCamera(true)">Cancel</button>
+    <button class="shutter" onclick="snap()" aria-label="Take photo"></button>
+    <button class="camBtn done" id="camDone" onclick="closeCamera(false)">Done</button>
   </div>
 </div>
 
@@ -110,7 +131,7 @@ var sent = 0, failed = 0;
 
 function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function show(id) { ['pinScreen','jobsScreen','photoScreen','noteScreen'].forEach(function(s){ document.getElementById(s).classList.toggle('hidden', s !== id); }); window.scrollTo(0,0); }
+function show(id) { ['pinScreen','jobsScreen','photoScreen','noteScreen','camScreen'].forEach(function(s){ document.getElementById(s).classList.toggle('hidden', s !== id); }); window.scrollTo(0,0); }
 
 /* ---------- PIN ---------- */
 var typed = '';
@@ -149,10 +170,15 @@ function signOut() { store('scpin', null); PIN = null; show('pinScreen'); }
 /* ---------- Jobs ---------- */
 function loadJobs() {
   show('jobsScreen');
-  api('listJobs', { pin: PIN }, function(j){ JOBS = j; drawJobs(); },
+  api('listJobs', { pin: PIN }, function(j){
+      JOBS = j; drawJobs();
+      // If the phone reloaded the app while a job was open, go straight back to it.
+      var o = (read('scopen') || '').split('|');
+      if (o[0] && Date.now() - Number(o[1]) < 30 * 60000 && JOBS.some(function(x){ return x.id === o[0]; })) openJob(o[0]);
+    },
     function(e){ document.getElementById('jobs').innerHTML = '<div class="msg err">' + esc(e.message || 'No signal') + '</div>'; });
 }
-function showJobs() { show('jobsScreen'); drawJobs(); }
+function showJobs() { store('scopen', null); show('jobsScreen'); drawJobs(); }
 
 function drawJobs() {
   var q = document.getElementById('search').value.toLowerCase().trim();
@@ -172,11 +198,45 @@ function drawJobs() {
 function openJob(id) {
   JOB = JOBS.filter(function(j){ return j.id === id; })[0];
   store('sclastjob', id);
+  store('scopen', id + '|' + Date.now());
   document.getElementById('jobTitle').textContent = (JOB.number ? JOB.number + ' ' : '') + JOB.label;
   sent = 0; failed = 0;
   setStatus(JOB.place ? 'Photos go straight into the ' + esc(JOB.label) + ' folder.' : 'Photos go straight into this job\'s Photos folder.');
   show('photoScreen');
   outboxAll(function(items){ if (items.length) showWaiting(items.length); });
+}
+
+/* ---------- Built-in camera ---------- */
+var stream = null, camShots = 0;
+function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { document.getElementById('camIn').click(); return; }
+  navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } })
+    .then(function(s){
+      stream = s; camShots = 0;
+      var v = document.getElementById('camVideo'); v.srcObject = s; v.play();
+      updateCamCount();
+      show('camScreen');
+    })
+    .catch(function(){ document.getElementById('camIn').click(); });   // no camera access: use the phone camera instead
+}
+function snap() {
+  var v = document.getElementById('camVideo');
+  if (!v.videoWidth) return;
+  var c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  var f = document.getElementById('flash'); f.style.opacity = 1; setTimeout(function(){ f.style.opacity = 0; }, 120);
+  c.toBlob(function(b){ if (b) { tray.push(b); camShots++; updateCamCount(); } }, 'image/jpeg', 0.92);
+}
+function updateCamCount() {
+  document.getElementById('camCount').textContent = camShots ? camShots + ' taken' : 'Tap the circle to take a photo';
+  document.getElementById('camDone').textContent = camShots ? 'Done (' + camShots + ')' : 'Done';
+}
+function closeCamera(cancel) {
+  if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+  if (cancel) { tray.splice(tray.length - camShots, camShots); }
+  camShots = 0;
+  if (tray.length) showTray(); else show('photoScreen');
 }
 
 /* ---------- Photos ---------- */
@@ -189,6 +249,9 @@ function addFiles(input) {
   input.value = '';
   if (!files.length) return;
   tray = tray.concat(files);
+  showTray();
+}
+function showTray() {
   var t = document.getElementById('thumbs');
   t.innerHTML = '';
   tray.forEach(function(f){ var i = document.createElement('img'); i.src = URL.createObjectURL(f); t.appendChild(i); });
