@@ -55,6 +55,19 @@
   .camCount { position: absolute; top: 18px; left: 0; right: 0; text-align: center; color: #fff; font-size: 20px; font-weight: bold; text-shadow: 0 1px 3px #000; }
   .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
   textarea { width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 1px solid #bbb; margin-bottom: 16px; font-family: Arial, sans-serif; }
+  .noteBtn { background: #f9a825; color: #111; }
+  .seeBtn { display: block; width: 100%; font-size: 20px; font-weight: bold; padding: 18px 10px; border-radius: 14px; border: 2px solid #1f3a5f; background: #fff; color: #1f3a5f; margin: 0 0 16px; }
+  select.filter { width: 100%; font-size: 19px; padding: 12px; border-radius: 12px; border: 1px solid #bbb; margin-bottom: 14px; background: #fff; }
+  .day { font-size: 19px; font-weight: bold; color: #1f3a5f; margin: 18px 0 8px; border-bottom: 2px solid #1f3a5f; padding-bottom: 4px; }
+  .nitem { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.2); display: flex; gap: 12px; }
+  .nitem .meta { font-size: 14px; color: #666; margin-bottom: 4px; }
+  .nitem .txt { font-size: 18px; white-space: pre-wrap; word-break: break-word; }
+  .nitem .tb { flex: 0 0 84px; width: 84px; height: 84px; border-radius: 10px; background: #e0e0e0; display: flex; align-items: center; justify-content: center; font-size: 30px; overflow: hidden; }
+  .nitem .tb img { width: 100%; height: 100%; object-fit: cover; }
+  #viewScreen { position: fixed; inset: 0; background: #000; z-index: 60; display: flex; align-items: center; justify-content: center; }
+  #viewScreen img { max-width: 100%; max-height: 100%; }
+  #viewScreen .vclose { position: absolute; top: 14px; right: 14px; }
+  #viewScreen .vnote { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px 26px; color: #fff; font-size: 17px; background: linear-gradient(transparent, rgba(0,0,0,.75)); white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -74,6 +87,7 @@
 <div id="jobsScreen" class="hidden">
   <header><span id="hello" style="flex:1">SC Photos</span><span id="waitBadge" class="badge hidden"></span></header>
   <div class="wrap">
+    <button class="seeBtn" onclick="openNotes('')">&#128221; MY NOTES &amp; PHOTOS</button>
     <h2>Pick the job</h2>
     <input class="search" id="search" placeholder="Search job name or number" oninput="drawJobs()">
     <div id="jobs"><div class="msg">Loading jobs...</div></div>
@@ -87,10 +101,12 @@
   <div class="wrap">
     <button class="big cam" onclick="openCamera()">&#128247; TAKE PHOTO</button>
     <button class="big gal" onclick="document.getElementById('galIn').click()">&#128444; PICK FROM PHONE</button>
+    <button class="big noteBtn" onclick="openNoteOnly()">&#128221; NOTE ONLY (NO PHOTO)</button>
     <input id="camIn" type="file" accept="image/*" capture="environment" class="hidden" onchange="addFiles(this)">
     <input id="galIn" type="file" accept="image/*" multiple class="hidden" onchange="addFiles(this)">
     <div class="status" id="status">Photos go straight into this job's Photos folder.</div>
-    <div class="small">No signal? Keep shooting. Photos wait on the phone and send on their own.</div>
+    <button class="seeBtn" style="margin-top:16px" onclick="openNotes(JOB.id)">See this job's notes &amp; photos</button>
+    <div class="small">No signal? Keep going. Photos and notes wait on the phone and send on their own.</div>
   </div>
 </div>
 
@@ -99,12 +115,28 @@
   <header><span id="noteTitle" style="flex:1"></span></header>
   <div class="wrap">
     <div id="thumbs" class="thumbs"></div>
-    <button class="more" onclick="openCamera()">+ Take another</button>
-    <h2>What is this? <span style="font-weight:normal;color:#666">(optional)</span></h2>
-    <textarea id="note" rows="3" placeholder="Type, or tap the microphone on your keyboard and talk"></textarea>
+    <button class="more" id="moreBtn" onclick="openCamera()">+ Take another</button>
+    <h2 id="noteHead">What is this? <span style="font-weight:normal;color:#666">(optional)</span></h2>
+    <textarea id="note" rows="5" placeholder="Type, or tap the microphone on your keyboard and talk"></textarea>
     <button class="big cam" onclick="saveTray()">&#10004; SAVE</button>
     <div class="small"><button class="link" onclick="clearTray()">Cancel, don't save these</button></div>
   </div>
+</div>
+
+<!-- Notes and photos list -->
+<div id="notesScreen" class="hidden">
+  <header><button onclick="closeNotes()">&#8592; Back</button><span id="notesTitle" style="flex:1">My Notes</span></header>
+  <div class="wrap">
+    <select class="filter" id="notesFilter" onchange="loadNotes(this.value)"></select>
+    <div id="notesList"><div class="msg">Loading...</div></div>
+  </div>
+</div>
+
+<!-- One photo, full size -->
+<div id="viewScreen" class="hidden" onclick="closeView()">
+  <img id="viewImg" alt="">
+  <button class="camBtn vclose" onclick="closeView()">Close</button>
+  <div class="vnote" id="viewNote"></div>
 </div>
 
 <!-- Built-in camera: stays inside the app so the phone can't reload the page -->
@@ -138,7 +170,7 @@ var sent = 0, failed = 0;
 
 function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function show(id) { ['pinScreen','jobsScreen','photoScreen','noteScreen','camScreen'].forEach(function(s){ document.getElementById(s).classList.toggle('hidden', s !== id); }); window.scrollTo(0,0); }
+function show(id) { ['pinScreen','jobsScreen','photoScreen','noteScreen','camScreen','notesScreen'].forEach(function(s){ document.getElementById(s).classList.toggle('hidden', s !== id); }); window.scrollTo(0,0); }
 
 /* ---------- PIN ---------- */
 var typed = '';
@@ -270,12 +302,25 @@ function showTray() {
   var t = document.getElementById('thumbs');
   t.innerHTML = '';
   tray.forEach(function(f){ var i = document.createElement('img'); i.src = URL.createObjectURL(f); t.appendChild(i); });
-  document.getElementById('noteTitle').textContent = tray.length + ' photo' + (tray.length===1?'':'s') + ' for ' + JOB.label;
+  var none = !tray.length;
+  document.getElementById('noteTitle').textContent = none ? 'Note for ' + JOB.label : tray.length + ' photo' + (tray.length===1?'':'s') + ' for ' + JOB.label;
+  document.getElementById('moreBtn').textContent = none ? '+ Add a photo (optional)' : '+ Take another';
+  document.getElementById('noteHead').innerHTML = none ? 'Your note' : 'What is this? <span style="font-weight:normal;color:#666">(optional)</span>';
   show('noteScreen');
+  if (none) setTimeout(function(){ document.getElementById('note').focus(); }, 300);
 }
+function openNoteOnly() { tray = []; showTray(); }
 function saveTray() {
   var note = document.getElementById('note').value;
   var files = tray.slice(), job = JOB;
+  if (!files.length) {
+    if (!note.trim()) { toast('Type or say a note first'); return; }
+    clearTray();
+    outboxAdd({ type: 'note', uid: Date.now() + '-' + Math.random().toString(36).slice(2), pin: PIN, jobId: job.id, jobLabel: job.label, note: note, created: Date.now() }, function(){
+      toast('✔ Note saved'); askSync(); pump();
+    });
+    return;
+  }
   clearTray();
   setStatus('Saving on phone...');
   var i = 0;
@@ -334,15 +379,18 @@ function pump() {
   outboxAll(function(items){
     if (!items.length) { pumping = false; showWaiting(0); return; }
     var item = items[0];
-    setStatus('<span class="big1">Sending...</span>' + items.length + ' photo' + (items.length===1?'':'s') + ' going to Drive. They are already safe on this phone.', 'wait');
+    setStatus('<span class="big1">Sending...</span>' + items.length + ' item' + (items.length===1?'':'s') + ' going to Drive. They are already safe on this phone.', 'wait');
     setBadge(items.length);
-    api('uploadPhoto', { uid: item.uid, pin: item.pin, jobId: item.jobId, dataUrl: item.dataUrl, note: item.note || '' }, function(){
+    var isNote = item.type === 'note';
+    var body = isNote ? { uid: item.uid, pin: item.pin, jobId: item.jobId, note: item.note || '' }
+                      : { uid: item.uid, pin: item.pin, jobId: item.jobId, dataUrl: item.dataUrl, note: item.note || '' };
+    api(isNote ? 'saveNote' : 'uploadPhoto', body, function(){
       sent++;
       outboxDel(item, function(){ pumping = false; pump(); });
     }, function(e){
       pumping = false;
       var msg = String(e && e.message || '');
-      if (/PIN|not allowed/i.test(msg)) {          // will never work: drop it and say so
+      if (/PIN|not allowed|Empty note/i.test(msg)) {   // will never work: drop it and say so
         failed++; outboxDel(item, function(){ pump(); });
         return;
       }
@@ -358,7 +406,7 @@ function showWaiting(n) {
   } else if (failed) {
     setStatus('<span class="big1">\u26A0 ' + failed + ' could not be saved</span>Tell Nick.' + (sent ? '<br>' + sent + ' did go to Drive.' : ''), 'bad');
   } else if (sent) {
-    setStatus('<span class="big1">\u2714 All in Drive</span>' + sent + ' photo' + (sent===1?'':'s') + ' uploaded to the job folder.', 'good');
+    setStatus('<span class="big1">\u2714 All in Drive</span>' + sent + ' item' + (sent===1?'':'s') + ' saved to the job.', 'good');
     if (lastSentShown !== sent) { buzz([80, 60, 80]); toast('\u2714 Uploaded to Drive'); lastSentShown = sent; }
   }
 }
@@ -399,6 +447,94 @@ function shrink(file, cb) {
   };
   img.src = url;
 }
+
+/* ---------- My Notes & Photos ---------- */
+var notesBack = 'jobsScreen', thumbCache = {}, notesReq = 0;
+function openNotes(jobId) {
+  notesBack = document.getElementById('photoScreen').classList.contains('hidden') ? 'jobsScreen' : 'photoScreen';
+  var sel = document.getElementById('notesFilter');
+  var opts = '<option value="">All jobs</option>';
+  JOBS.forEach(function(j){ opts += '<option value="' + esc(j.id) + '">' + esc((j.number ? j.number + ' ' : '') + j.label) + '</option>'; });
+  sel.innerHTML = opts; sel.value = jobId || '';
+  show('notesScreen');
+  loadNotes(jobId || '');
+}
+function closeNotes() { show(notesBack); if (notesBack === 'jobsScreen') drawJobs(); }
+function loadNotes(jobId) {
+  var list = document.getElementById('notesList');
+  list.innerHTML = '<div class="msg">Loading...</div>';
+  var my = ++notesReq;
+  outboxAll(function(waiting){
+    api('listNotes', { pin: PIN, jobId: jobId }, function(res){
+      if (my !== notesReq) return;
+      document.getElementById('notesTitle').textContent = res.all ? 'All Notes' : 'My Notes';
+      drawNotes(res, waiting.filter(function(w){ return !jobId || w.jobId === jobId; }));
+    }, function(){
+      if (my !== notesReq) return;
+      list.innerHTML = '<div class="msg err">No signal. Try again when you have service.</div>';
+    });
+  });
+}
+function ampm(t) {
+  var m = String(t).match(/^(\d{1,2}):(\d{2})$/); if (!m) return t;
+  var h = Number(m[1]); return (h % 12 || 12) + ':' + m[2] + (h < 12 ? ' am' : ' pm');
+}
+function dayName(d) {
+  var p = d.split('-'); if (p.length !== 3) return d;
+  var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  return dt.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+}
+function drawNotes(res, waiting) {
+  var html = '';
+  if (waiting.length) html += '<div class="status wait" style="margin-bottom:10px">' + waiting.length + ' waiting to send. They will show here once sent.</div>';
+  var lastDay = '';
+  res.notes.forEach(function(n, i){
+    if (n.d !== lastDay) { html += '<div class="day">' + esc(dayName(n.d)) + '</div>'; lastDay = n.d; }
+    var meta = esc(ampm(n.t)) + ' &middot; ' + esc((n.num ? n.num + ' ' : '') + n.job) + (res.all ? ' &middot; ' + esc(n.who) : '');
+    html += '<div class="nitem">'
+         + (n.pid ? '<div class="tb" data-pid="' + esc(n.pid) + '" onclick="openView(' + i + ')">&#128247;</div>' : '')
+         + '<div style="flex:1;min-width:0"><div class="meta">' + meta + '</div>'
+         + '<div class="txt">' + (n.note ? esc(n.note) : '<span style="color:#999">(photo, no note)</span>') + '</div></div></div>';
+  });
+  if (!res.notes.length) html += '<div class="msg">Nothing here yet.</div>';
+  document.getElementById('notesList').innerHTML = html;
+  window._notes = res.notes;
+  loadThumbs();
+}
+/* Previews load only when they scroll into view, two at a time, so a long list stays quick. */
+var thumbQueue = [], thumbBusy = 0, thumbObs = null;
+function loadThumbs() {
+  thumbQueue = []; var my = notesReq;
+  if (thumbObs) thumbObs.disconnect();
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('#notesList .tb[data-pid]'));
+  function want(b) { if (b._q) return; b._q = 1; thumbQueue.push(b); runThumbs(my); }
+  if ('IntersectionObserver' in window) {
+    thumbObs = new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { thumbObs.unobserve(e.target); want(e.target); } }); }, { rootMargin: '300px' });
+    boxes.forEach(function(b){ thumbObs.observe(b); });
+  } else boxes.slice(0, 20).forEach(want);
+}
+function runThumbs(my) {
+  while (thumbBusy < 2 && thumbQueue.length) {
+    var b = thumbQueue.shift();
+    if (my !== notesReq) { thumbQueue = []; return; }
+    (function(b){
+      var pid = b.getAttribute('data-pid');
+      if (thumbCache[pid]) { b.innerHTML = '<img src="' + thumbCache[pid] + '">'; return; }
+      thumbBusy++;
+      api('getThumb', { pin: PIN, fileId: pid }, function(url){ thumbBusy--; thumbCache[pid] = url; b.innerHTML = '<img src="' + url + '">'; runThumbs(my); },
+                                                 function(){ thumbBusy--; runThumbs(my); });
+    })(b);
+  }
+}
+function openView(i) {
+  var n = window._notes[i]; if (!n || !n.pid) return;
+  var img = document.getElementById('viewImg');
+  img.src = thumbCache[n.pid] || '';
+  document.getElementById('viewNote').textContent = n.d + ' ' + ampm(n.t) + '  ' + (n.num ? n.num + ' ' : '') + n.job + (n.note ? '\n' + n.note : '');
+  document.getElementById('viewScreen').classList.remove('hidden');
+  api('getPhoto', { pin: PIN, fileId: n.pid }, function(url){ if (!document.getElementById('viewScreen').classList.contains('hidden')) img.src = url; }, function(){});
+}
+function closeView() { document.getElementById('viewScreen').classList.add('hidden'); document.getElementById('viewImg').src = ''; }
 
 function setStatus(h, kind) { var s = document.getElementById('status'); s.innerHTML = h; s.className = 'status' + (kind ? ' ' + kind : ''); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
