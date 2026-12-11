@@ -1,5 +1,5 @@
 // SC Photos: keeps the app screens on the phone so it opens fast, even with weak signal.
-var CACHE = 'scphotos-v7';
+var CACHE = 'scphotos-v8';
 var FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }));
@@ -48,10 +48,12 @@ function sendAll() {
       return items.reduce(function (p, item) {
         return p.then(function () {
           return fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'uploadPhoto', uid: item.uid, pin: item.pin, jobId: item.jobId, dataUrl: item.dataUrl, note: item.note || '' }) })
+            body: JSON.stringify(item.type === 'note'
+              ? { action: 'saveNote', uid: item.uid, pin: item.pin, jobId: item.jobId, note: item.note || '' }
+              : { action: 'uploadPhoto', uid: item.uid, pin: item.pin, jobId: item.jobId, dataUrl: item.dataUrl, note: item.note || '' }) })
             .then(function (r) { return r.json(); })
             .then(function (res) {
-              if (res.ok || /PIN|not allowed/i.test(res.error || '')) return delItem(d, item.id);
+              if (res.ok || /PIN|not allowed|Empty note/i.test(res.error || '')) return delItem(d, item.id);
               throw new Error(res.error);
             });
         });
